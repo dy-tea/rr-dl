@@ -1,7 +1,7 @@
 #!/usr/bin/env -S v
 
 fn sh(cmd string) {
-	println('INFO: Running \'${cmd}\'')
+	println("INFO: Running '${cmd}'")
 	print(execute_or_exit(cmd).output)
 }
 

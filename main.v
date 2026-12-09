@@ -9,6 +9,8 @@ import time
 
 const base_url = 'https://www.royalroad.com'
 const royal_road = ' ___               _   ___              _\n| _ \\___ _  _ __ _| | | _ \\___  __ _ __| |\n|   / _ \\ || / _` | | |   / _ \\/ _` / _` |\n|_|_\\___/\\_, \\__,_|_| |_|_\\___/\\__,_\\__,_|\n       |__/\n'
+const browser_user_agent = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
+const browser_accept = 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7'
 // 1 is brightest, 5 is darkest
 const color_1 = 0xe8ede4
 const color_2 = 0xd9e8cf
@@ -41,6 +43,43 @@ fn get_unicodes(input string) []string {
 	}
 
 	return unicodes
+}
+
+// Build headers that look like a regular browser request
+fn browser_headers() http.Header {
+	mut header := http.new_header()
+	header.set_custom('Accept', browser_accept) or { panic(err) }
+	header.set_custom('Accept-Language', 'en-US,en;q=0.9') or { panic(err) }
+	header.set_custom('sec-ch-ua', '"Chromium";v="131", "Not_A Brand";v="24"') or { panic(err) }
+	header.set_custom('sec-ch-ua-mobile', '?0') or { panic(err) }
+	header.set_custom('sec-ch-ua-platform', '"Linux"') or { panic(err) }
+	header.set_custom('Sec-Fetch-Dest', 'document') or { panic(err) }
+	header.set_custom('Sec-Fetch-Mode', 'navigate') or { panic(err) }
+	header.set_custom('Sec-Fetch-Site', 'none') or { panic(err) }
+	header.set_custom('Sec-Fetch-User', '?1') or { panic(err) }
+	header.set_custom('Upgrade-Insecure-Requests', '1') or { panic(err) }
+	return header
+}
+
+// Fetch a page from royalroad.com with browser-like headers
+fn get_page(url string) string {
+	resp := http.fetch(
+		url:        url
+		user_agent: browser_user_agent
+		header:     browser_headers()
+	) or {
+		println(term.fail_message('ERROR: Failed to fetch ${url}: ${err}'))
+		exit(1)
+	}
+	if resp.status_code != 200 {
+		if resp.body.contains('Just a moment') || resp.body.contains('cf-mitigated') {
+			println(term.fail_message('ERROR: Request blocked by Cloudflare. Please try again later.'))
+		} else {
+			println(term.fail_message('ERROR: Request failed with status ${resp.status_code}: ${url}'))
+		}
+		exit(1)
+	}
+	return resp.body
 }
 
 fn main() {
@@ -79,7 +118,7 @@ fn main() {
 	if searched_title.len != 0 {
 		search_string += 'title=' + searched_title
 	}
-	resp_search := http.get_text(search_string)
+	resp_search := get_page(search_string)
 
 	// Get hrefs for fictions and chapter counts per fiction
 	mut re_fiction_hrefs := regex.regex_opt(r'<h2 class="fiction-title">(.*)</h2>') or {
@@ -144,7 +183,7 @@ fn main() {
 	selected_fiction_chapter_count := fiction_chapter_counts[selected_fiction_title_index]
 
 	// Get names, slugs, ids and dates of all chapters of selected fiction
-	resp_fiction := http.get_text(base_url + selected_href)
+	resp_fiction := get_page(base_url + selected_href)
 	window_chapters := resp_fiction.find_between(r'window.chapters = [', r'];')
 	mut re_chapter_titles := regex.regex_opt(r'"title":"(.*)"') or { panic(err) }
 	mut chapter_titles := re_chapter_titles.find_all_str(window_chapters)
@@ -204,8 +243,13 @@ fn main() {
 				term.hex(color_5, ' ${chapter_titles[n]}'))
 		}
 
-		chapter_begin_str := if chapter_search.len == 1 { '0' } else { os.input_opt(term.hex(color_3, '\nSelect start chapter by index / first result: ')) or {
-				'0'} }
+		chapter_begin_str := if chapter_search.len == 1 {
+			'0'
+		} else {
+			os.input_opt(term.hex(color_3, '\nSelect start chapter by index / first result: ')) or {
+				'0'
+			}
+		}
 		chapter_begin = if chapter_search.len >= chapter_begin_str.int()
 			&& chapter_begin_str.int() >= 0 {
 			chapter_search[chapter_begin_str.int()]
@@ -229,8 +273,13 @@ fn main() {
 				term.hex(color_5, ' ${chapter_titles[n]}'))
 		}
 
-		chapter_end_str := if chapter_search_end.len == 1 { '' } else { os.input_opt(term.hex(color_3, '\nSelect end chapter by index / single chapter: ')) or {
-				chapter_begin.str()} }
+		chapter_end_str := if chapter_search_end.len == 1 {
+			''
+		} else {
+			os.input_opt(term.hex(color_3, '\nSelect end chapter by index / single chapter: ')) or {
+				chapter_begin.str()
+			}
+		}
 		chapter_end = match chapter_search_end.len {
 			0 {
 				panic(term.fail_message('ERROR: No results found'))
@@ -277,7 +326,7 @@ fn main() {
 		println(term.hex(color_5, 'Downloading:') + ' ${term.hex(color_3, chapter_titles[i])}')
 		println(term.hex(color_3, 'Link:') + ' ${term.hex(color_1, chapter_link)}')
 
-		resp_chapter := http.get_text(chapter_link)
+		resp_chapter := get_page(chapter_link)
 
 		mut chapter_content := resp_chapter.find_between(r'<div class="chapter-inner chapter-content">',
 			r'<div class="portlet light').trim_space().trim_string_right('</div>')
@@ -312,8 +361,7 @@ fn main() {
 		}
 
 		if i != range.last() {
-			chapter_content += '\n[${name_chapter(chapter_titles[i + 1])}](${chapter_escape(chapter_titles[
-				i + 1])})'
+			chapter_content += '\n[${name_chapter(chapter_titles[i + 1])}](${chapter_escape(chapter_titles[i + 1])})'
 		}
 
 		if os.is_writable(download_directory) {
