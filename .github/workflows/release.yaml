@@ -25,7 +25,7 @@ jobs:
         run: v run build.vsh
 
       - name: Generate changelog
-        uses: orhun/git-cliff-action@v3
+        uses: orhun/git-cliff-action@v4
         with:
           args: --verbose --latest --strip header
         env:

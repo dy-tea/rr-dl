@@ -87,7 +87,7 @@ fn main() {
 
 	// Info
 	fp.application('rr-dl')
-	fp.version('1.2.7')
+	fp.version('1.2.8')
 	fp.description('A cli program for downloading novels from royalroad.com')
 	fp.skip_executable()
 
